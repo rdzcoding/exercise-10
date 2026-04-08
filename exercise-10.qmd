@@ -1,0 +1,439 @@
+---
+title: "Exercise 10"
+author: "AR"
+format: html
+editor: visual
+---
+
+```{r}
+library(tidyverse)
+rm(d)
+f <- "https://raw.githubusercontent.com/difiore/ada-datasets/refs/heads/main/AVONETdataset1.csv"
+d <- read_csv(f, col_names = TRUE)
+```
+
+```{r}
+d <- d |>
+  select(Species1, Family1, Order1, Beak.Length_Culmen, Beak.Width, Beak.Depth, Tarsus.Length, Wing.Length, Tail.Length, Mass, Habitat, Migration, Trophic.Level, Trophic.Niche, Primary.Lifestyle, Min.Latitude, Max.Latitude, Centroid.Latitude, Range.Size)
+```
+
+Do a bit of exploratory data analysis with this dataset, e.g., using the {skimr} package. Which of the variables are categorical and which are numeric?
+
+```{r}
+library(skimr)
+skim(d)
+```
+
+The first table returned from the skim() function shows that there are 7 categorical variables and 12 numeric variables.
+
+### Challenge 1
+
+Make boxplots of log(Mass) in relation to Trophic.Level and Migration behavior type. For each plot, drop from the visualization all species records where the categorical variable of interest is missing from the dataset. Also, you will want to convert the variable Migration (which is scored as the number: "1", "2", "3") from class numeric to either being classified as a factor or as a character (string) variable.
+
+```{r}
+d_new <- d |>
+  drop_na(Trophic.Level) |>
+  drop_na(Migration) |>
+  drop_na(Mass) |>
+  mutate(Migration1 = as.factor(Migration))
+```
+
+```{r}
+boxplot(log(Mass) ~ Trophic.Level, data = d_new, main = "Mass of Birds Across Trophic Levels", ylab = "log(Mass)", xlab = "Trophic Level")
+```
+
+```{r}
+boxplot(log(Mass) ~ Migration, data = d_new, main = "Mass of Birds Across Migration Behavior Type", ylab = "log(Mass)", xlab = "Migration Behavior Type")
+```
+
+Run linear models using the lm() function to look at the relationship between log(Mass) and Trophic.Level and between log(Mass) and Migration.
+
+```{r}
+m1 <- lm(data = d_new, log(Mass) ~ Trophic.Level)
+summary(m1)
+m2 <- lm(data = d_new, log(Mass) ~ Migration1)
+summary(m2)
+```
+
+Examine the output of the resultant linear models. Is log(Mass) associated with either Trophic.Level or Migration category? That is, in the global test of significance, is the F statistic large enough to reject the null hypothesis of an F value of zero?
+
+When looking at the summary of the first linear model testing whether log(Mass) and Trophic.Level are associated (m1) , the bottom line indicates that the F-statistic is large enough to reject the null hypothesis that log(Mass) and Trophic.Level are not associated because the p-value is extremely small, p-value \< 2.2e-16.
+
+When looking at the summary of the second linear model testing whether log(Mass) and Migration behavior type are associated (m2) , the bottom line indicates that the F-statistic is large enough to reject the null hypothesis that log(Mass) and Migration behavior type are not associated because the p-value is extremely small, p-value \< 2.2e-16.
+
+Given the regression coefficients returned for your Migration model, which Migration categories are different than the reference level? What level is the reference level? Relevel and assess differences among the remaining pair of Migration categories.
+
+According to the summary of the second model (m2), both Migration categories are different than the reference level. The reference level is 1. Below, I releveled the variable so the reference level is 3, and now I can see that Migration categories 2 and 3 are also significantly different from each other (p-value = 6.67e-09).
+
+```{r}
+d_new$Migration1 <- factor(d_new$Migration1, levels = c("3", "2", "1"))
+m2 <- lm(data = d_new, log(Mass) ~ Migration1)
+summary(m2)
+levels(d_new$Migration1)
+```
+
+Conduct a post-hoc Tukey Honest Significant Difference test to also evaluate which Migration categories differ "significantly" from one another.
+
+I did an anova test on log(Mass) in relation to Migration Behavior type to enter into the TukeyHSD function. Then, I plotted the result of the posthoc analysis to determine whether the migration types were significantly different from one another. Since none of the points pass over zero, the migration types are all significantly different from one another according to log(Mass).
+
+```{r}
+m2.aov <- aov(log(Mass) ~ Migration1, data = d_new)
+posthoc <- TukeyHSD(m2.aov,
+  which = "Migration1",
+  ordered = TRUE,
+  conf.level = 0.95
+)
+plot(posthoc, xlim = c(-2, 2))
+```
+
+Use a permutation approach to inference to generate a null distribution of F statistic values for the model of log(Mass) in relation to Trophic.Level and calculate a p value for your original F statistic. You can do this either by programming your own permutation test (e.g., by shuffling values for the predictor or response variable among observations and calculating an F statistic for each replicate) or by using the {infer} workflow and setting calculate(stat = "F").
+
+```{r}
+original.F <- aov(log(Mass) ~ Trophic.Level, data = d_new) |>
+  broom::tidy() |>
+  filter(term == "Trophic.Level") |>
+  pull(statistic)
+original.F
+```
+
+```{r}
+nperm <- 1000
+permuted.F <- numeric(nperm)
+
+for(i in 1:nperm){
+  d_perm <- d_new
+  d_perm$Trophic.Level <- sample(d_new$Trophic.Level)
+  
+  permuted.F[[i]] <- aov(log(Mass) ~ Trophic.Level, data = d_perm) |>
+    broom::tidy() |>
+    filter(term == "Trophic.Level") |>
+    pull(statistic)
+}
+```
+
+```{r}
+hist(permuted.F)
+```
+
+The histogram is right-skewed because that is what we expect of a null F distribution, significance is defined by a large F statistic, so if the null hypothesis were true, most F statistics would be very small.
+
+```{r}
+p.value <- mean(permuted.F > original.F)
+p.value
+```
+
+### Challenge 2
+
+Create two new variables and add them to the AVONET dataset:
+
+```{r}
+d_new <- d_new |> 
+  mutate(
+  logMass = log(Mass),
+logBeak = log(Beak.Length_Culmen),
+logRS = log(Range.Size),
+logTarsus = log(Tarsus.Length),
+Migration = as.factor(Migration))
+
+relBeak <- lm(logBeak ~logMass, data =d_new)
+relTarsus <- lm(logTarsus ~ logMass, data = d_new)
+
+d_new <- d_new |>
+  mutate(relBeak = relBeak$residuals, 
+         relTarsus = relTarsus$residuals)
+vars <- c("Aerial", "Aquatic", "Generalist", "Terrestrial")
+d_new <- d_new |>
+  filter(Primary.Lifestyle == vars)
+```
+
+Make a boxplot of your new relative tarsus length variable in relation to Primary.Lifestyle and of your new relative beak length variable in relation to Trophic.Niche.
+
+```{r}
+boxplot(relTarsus ~ Primary.Lifestyle, data = d_new, main = "Relative Tarsus Length Across Primary Lifestyles", ylab = "Relative Tarsus Length", xlab = "Primary Lifestyle")
+```
+
+```{r}
+boxplot(relBeak ~ Trophic.Niche, data = d_new, main = "Relative Beak Length Across Trophic Niches", ylab = "Relative Beak Length", xlab = "Trophic Niche", 
+        las = 2, 
+        cex.axis = 0.5)
+```
+
+```{r}
+d_new <- d_new |>
+  drop_na(Migration1)
+migration.lm <- lm(logRS ~ Migration1, data= d_new)
+summary(migration.lm)
+hist(log(d_new$Range.Size))
+```
+
+According to the ANOVA test above, range size is associated with migration since the p-value is less than 2e-16. The multiple R-squared is 0.1064, meaning that 10.64% of the variance is associated with Migration behavior style.
+
+Given the regression coefficients returned in the output of the model, which Migration categories are different than the reference level? What is the reference level? Relevel and assess differences among the remaining pair of Migration categories. Also conduct a post-hoc Tukey Honest Significant Differences test to also evaluate which Migration categories differ "significantly" from one another.
+
+```{r}
+d_new$Migration1 <- factor(d_new$Migration1, levels = c("1", "2", "3"))
+migration.lm <- lm(logRS ~ Migration1, data= d_new)
+summary(migration.lm)
+migration.aov <- aov(logRS ~ Migration1, data = d_new)
+posthoc <- TukeyHSD(migration.aov,
+  which = "Migration1",
+  ordered = TRUE,
+  conf.level = 0.95
+)
+plot(posthoc, xlim = c(-2, 4))
+```
+
+The result from the linear model shows that the Migration type 1 is different from Migration type 3,but Migration type 2 is not significantly different from Migration type 3, since Migration type 3 is still the reference level from when I releveled for the last model. When I relevel again to go back to the original order, "1", "2", "3", The model shows that Migration type 2 is significantly different from Migration type 1.
+
+The post hoc assessment shows that Migration type 2 and 1 are significantly different from one another, Migration type 3 and 1 are significantly different from one another, but Migration type 3 and 2 are **not** significantly different from one another because the confidence intervals on the graph overlaps with zero.
+
+Winnow your original data to just consider birds from the Infraorder "Passeriformes."
+
+```{r}
+pass <- d_new |>
+  filter(Order1 == "Passeriformes") |>
+  mutate(Primary.Lifestylee = as.factor(Primary.Lifestyle))
+```
+
+Run separate one-factor ANOVA analyses to look at the association between \[1\] relative beak length and Primary.Lifestyle and between \[2\] relative beak length and Trophic.Level.
+
+```{r}
+a1 <- aov(relBeak ~ Primary.Lifestyle, pass)
+summary(a1)
+a2 <- aov(relBeak ~ Trophic.Level, pass)
+summary(a2)
+```
+
+The results of the linear model and one-factor ANOVA testing the association of relative beak length and primary lifestyle show that the variables are associated since the p-values are very small.
+
+The results of the linear model and one-factor ANOVA testing the association of relative beak length and trophic level show that the variables are associated since the p-values are very small.
+
+```{r}
+relB.PL.lm <- lm(relBeak ~ Primary.Lifestyle, data = pass)
+summary(relB.PL.lm)
+relB.TL.lm <- lm(relBeak ~ Trophic.Level, data = pass)
+summary(relB.TL.lm)
+```
+
+```{r}
+boxplot(relBeak ~ Primary.Lifestyle, data = pass, main = "Relative Beak Length Across Primary Lifestyles", ylab = "Relative Beak Length", xlab = "Primary Lifestyle")
+```
+
+```{r}
+boxplot(relBeak ~ Trophic.Level, data = pass, main = "Relative Beak Length Across Trophic Levels", ylab = "Relative Beak Length", xlab = "Trophic Level")
+```
+
+```{r}
+boxplot(relBeak ~ interaction(Primary.Lifestyle, Trophic.Level),
+        data = pass, 
+        las = 2, 
+        cex.axis = 0.5)
+```
+
+Run a two-factor model to look at the association between relative beak length and both Primary.Lifestyle and Trophic.Level among the passeriforms. Based on the model output, what would you conclude about how relative beak length is related to these two variables?
+
+```{r}
+both.lm <- lm(relBeak ~ Primary.Lifestyle + Trophic.Level, data = pass)
+summary(both.lm)
+both.aov <- aov(relBeak ~ Primary.Lifestyle + Trophic.Level, data = pass)
+```
+
+Based on the model output, generalist and terrestrial lifestyle species have signficantly different relative beak sizes than Aerial lifestyle species since the p-value is very small. Herbivores and omnivores have significantly different relative beak sizes than carnivore species.
+
+Finally, run an additional two-way model with the same data set and predictors, but adding the possibility of an interaction term.
+
+```{r}
+pass <- pass |>
+  drop_na(Trophic.Level) |>
+  drop_na(Primary.Lifestyle)
+interaction.lm <- lm(relBeak ~ Primary.Lifestyle + Trophic.Level + Primary.Lifestyle:Trophic.Level, data = pass)
+summary(interaction.lm)
+interaction.aov <- aov(relBeak ~ Primary.Lifestyle + Trophic.Level + Primary.Lifestyle:Trophic.Level, data = pass)
+summary(interaction.aov)
+```
+
+In this linear model that considers interaction terms, slightly more of the variance is explained than the last model (according to the Multiple R-squared). Species that are generalists and omnivores have a significantly different relative beak length compared to the reference group.
+
+Use the interaction.plot() and either the plot_model() or emmip() function to visualize the interaction between Primary.Lifestyle and Trophic.Level, based on both \[1\] the raw dataset and \[2\] your model that includes an interaction term.
+
+```{r}
+library(sjPlot)
+plot_model(interaction.aov,
+  type = "emm",
+  terms = c("Primary.Lifestyle", "Trophic.Level")
+)
+```
+
+The interaction plot shows that relative beak size changes within the trophic level group of omnivore according to primary lifestyle and for carnivores between aerial lifestyles and terrestrial and generalist lifestyles.
+
+Checking for "equal" variances for all the models:
+
+logMass as a function of Trophic.Level: The ratio of max/min is greater than two, so the variances are not roughly equal.
+
+logMass as a function of Migration 1: The ratio of max/min is less than two, so the variances are roughly equal.
+
+logRS as a function of Migration1: The ratio of max/min is less than two, so the variances are roughly equal.
+
+relBeak as a function of Primary.Lifestyle: The ratio of max/min is greater than two, so the variances are not roughly equal.
+
+relBeak as a function of Trophic.Niche: The ratio of max/min is greater than two, so the variances are not roughly equal.
+
+Only three of the five models we ran pass the equal variances assumption.
+
+```{r}
+var_logMass_TL <- d_new |>
+  group_by(Trophic.Level) |>
+  summarise(sd_logMass = sd(logMass, na.rm = TRUE))
+max(var_logMass_TL$sd_logMass) / min(var_logMass_TL$sd_logMass)
+```
+
+```{r}
+var_logMass_M <- d_new |>
+  group_by(Migration1) |>
+  summarise(sd_logMass = sd(logMass, na.rm = TRUE))
+max(var_logMass_M$sd_logMass) / min(var_logMass_M$sd_logMass)
+```
+
+```{r}
+var_RS_M <- d_new |>
+  group_by(Migration1) |>
+  summarise(sd_RS = sd(logRS, na.rm = TRUE))
+max(var_RS_M$sd_RS) / min(var_RS_M$sd_RS)
+```
+
+```{r}
+var_relBeak_PL <- d_new |>
+  group_by(Primary.Lifestyle) |>
+  summarise(sd_relBeak = sd(relBeak, na.rm = TRUE))
+max(var_relBeak_PL$sd_relBeak) / min(var_relBeak_PL$sd_relBeak)
+```
+
+```{r}
+var_relBeak_TN <- d_new |>
+  group_by(Trophic.Niche) |>
+  summarise(sd_relBeak = sd(relBeak, na.rm = TRUE))
+max(var_relBeak_TN$sd_relBeak) / min(var_relBeak_TN$sd_relBeak)
+```
+
+Checking for normality of observations:
+
+```{r}
+carnivore <- d_new |>
+  filter(Trophic.Level == "Carnivore")
+scavenger <-  d_new |>
+  filter(Trophic.Level == "Scavenger")
+omnivore <- d_new |>
+  filter(Trophic.Level == "Omnivore")
+herbivore <- d_new |>
+  filter(Trophic.Level == "Herbivore")
+```
+
+```{r}
+migration1 <- d_new |>
+  filter(Migration1 == 1)
+migration2 <- d_new |>
+  filter(Migration1 == 2)
+migration3 <- d_new |>
+  filter(Migration1 == 3)
+```
+
+```{r}
+vertivore <- d_new |>
+  filter(Trophic.Niche == "Vertivore")
+scavengertn <- d_new |>
+  filter(Trophic.Niche == "Scavenger")
+omnivoretn <- d_new |>
+  filter(Trophic.Niche == "Omnivore")
+invertivore <- d_new |>
+  filter(Trophic.Niche == "Invertivore")
+herbivore_aquatic <- d_new |>
+  filter(Trophic.Niche == "Herbivore aquatic")
+aquatic_predator <- d_new |>
+  filter(Trophic.Niche == "Aquatic predator")
+herbivore_terrestrial <- d_new |>
+  filter(Trophic.Niche == "Herbivore terrestrial")
+nectarivore <- d_new |>
+  filter(Trophic.Niche == "Nectarivore")
+granivore <- d_new |>
+  filter(Trophic.Niche == "Granivore")
+frugivore <- d_new |>
+  filter(Trophic.Niche == "Frugivore")
+```
+
+```{r}
+generalist <- d_new |>
+  filter(Primary.Lifestyle == "Generalist")
+aerial <- d_new |>
+  filter(Primary.Lifestyle == "Aerial")
+terrestrial <- d_new |>
+  filter(Primary.Lifestyle == "Terrestrial")
+aquatic <- d_new |>
+  filter(Primary.Lifestyle == "Aquatic")
+```
+
+```{r}
+hist(carnivore$logMass)
+hist(scavenger$logMass)
+hist(omnivore$logMass)
+hist(herbivore$logMass)
+```
+
+The data is mostly normally distributed for the logMass of each trophic level, except that the logMass is slightly right skewed for carnivores, omnivores, and herbivores.
+
+```{r}
+hist(migration1$logMass)
+hist(migration2$logMass)
+hist(migration3$logMass)
+```
+
+The data is normally distributed for logMass across each migration behavior type.
+
+```{r}
+hist(migration1$logRS)
+hist(migration2$logRS)
+hist(migration3$logRS)
+```
+
+The logRS data is left-skewed across each migration behavior type.
+
+```{r}
+hist(generalist$relBeak)
+hist(aerial$relBeak)
+hist(terrestrial$relBeak)
+hist(aquatic$relBeak)
+```
+
+The relBeak data is normally distributed across different Primary Lifestyle groups.
+
+```{r}
+hist(vertivore$relBeak)
+hist(scavengertn$relBeak)
+hist(omnivoretn$relBeak)
+hist(invertivore$relBeak)
+hist(herbivore_aquatic$relBeak)
+hist(aquatic_predator$relBeak)
+hist(herbivore_terrestrial$relBeak)
+hist(nectarivore$relBeak)
+hist(granivore$relBeak)
+hist(frugivore$relBeak)
+```
+
+Most of the relBeak data is normally distributed across Trophic Niches, except for frugivores which is right-skewed, and scavengers which is left-skewed.
+
+Checking whether model residuals are normally distributed:
+
+```{r}
+hist(m1$residuals)
+hist(m2$residuals)
+hist(migration.lm$residuals)
+hist(relB.PL.lm$residuals)
+hist(relB.TL.lm$residuals)
+hist(both.lm$residuals)
+hist(interaction.lm$residuals)
+```
+
+Model residuals are normally distributed for the relative beak length Primary Lifestyle and Trophic Level models and the models with both variables and the interaction of both variables.
+
+Model residuals are right skewed for Model 1 (logMass and Trophic.Level) and Model 2 (logMass and Migration).
+
+Model residuals are left-skewed for the model of logRS and Migration.
